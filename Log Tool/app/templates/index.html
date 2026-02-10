@@ -1,0 +1,1691 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Docker Log Viewer Tool</title>
+    <style>
+      :root {
+        --bg: #0b1020;
+        --panel: rgba(255, 255, 255, 0.06);
+        --panel-2: rgba(255, 255, 255, 0.09);
+        --text: rgba(255, 255, 255, 0.92);
+        --muted: rgba(255, 255, 255, 0.65);
+        --border: rgba(255, 255, 255, 0.12);
+        --accent: #7c3aed;
+        --accent-2: #22c55e;
+        --danger: #ef4444;
+        --shadow: 0 18px 60px rgba(0, 0, 0, 0.45);
+        --radius: 14px;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+          monospace;
+        --sans: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji",
+          "Segoe UI Emoji";
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: var(--sans);
+        color: var(--text);
+        background: radial-gradient(1200px 700px at 15% 10%, rgba(124, 58, 237, 0.33), transparent 60%),
+          radial-gradient(900px 600px at 90% 5%, rgba(34, 197, 94, 0.18), transparent 55%),
+          radial-gradient(900px 700px at 55% 95%, rgba(59, 130, 246, 0.14), transparent 60%), var(--bg);
+      }
+
+      body.fullscreen {
+        overflow: hidden;
+      }
+
+      a {
+        color: inherit;
+      }
+
+      .wrap {
+        width: 100%;
+        max-width: none;
+        margin: 0;
+        padding: 16px;
+        min-height: 100vh;
+        height: 100vh;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        padding: 14px 16px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.04));
+        box-shadow: var(--shadow);
+      }
+
+      .brand {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .brand h1 {
+        margin: 0;
+        font-size: 16px;
+        letter-spacing: 0.3px;
+      }
+
+      .brand small {
+        color: var(--muted);
+      }
+
+      .status {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        color: var(--muted);
+      }
+
+      .pill {
+        padding: 6px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.05);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      .pill.ok {
+        border-color: rgba(34, 197, 94, 0.5);
+        color: rgba(34, 197, 94, 0.95);
+      }
+
+      .pill.bad {
+        border-color: rgba(239, 68, 68, 0.5);
+        color: rgba(239, 68, 68, 0.95);
+      }
+
+      .grid {
+        margin-top: 16px;
+        display: grid;
+        grid-template-columns: 360px 1fr;
+        grid-template-rows: auto minmax(0, 1fr);
+        gap: 16px;
+        flex: 1;
+        min-height: 0;
+      }
+
+      .card {
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: rgba(255, 255, 255, 0.05);
+        box-shadow: var(--shadow);
+        overflow: hidden;
+        min-height: 0;
+      }
+
+      .card header {
+        border: 0;
+        border-bottom: 1px solid var(--border);
+        border-radius: 0;
+        box-shadow: none;
+        background: rgba(255, 255, 255, 0.04);
+        padding: 12px 14px;
+      }
+
+      .card header h2 {
+        margin: 0;
+        font-size: 13px;
+        letter-spacing: 0.4px;
+        text-transform: uppercase;
+        color: rgba(255, 255, 255, 0.78);
+      }
+
+      .card .body {
+        padding: 14px;
+        max-height: none;
+      }
+
+      .card .body.scrollable {
+        max-height: 400px;
+        overflow-y: auto;
+        overflow-x: hidden;
+        padding: 0;
+        scroll-behavior: smooth;
+        position: relative;
+      }
+
+      /* Scroll indicator shadow at bottom */
+      .card .body.scrollable::after {
+        content: "";
+        position: sticky;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        height: 8px;
+        background: linear-gradient(to top, rgba(0, 0, 0, 0.3), transparent);
+        pointer-events: none;
+        z-index: 1;
+      }
+
+      /* Custom scrollbar for card body (containers table) */
+      .card .body.scrollable::-webkit-scrollbar {
+        width: 10px;
+      }
+
+      .card .body.scrollable::-webkit-scrollbar-track {
+        background: rgba(0, 0, 0, 0.2);
+        border-radius: 5px;
+      }
+
+      .card .body.scrollable::-webkit-scrollbar-thumb {
+        background: linear-gradient(180deg, rgba(124, 58, 237, 0.5), rgba(124, 58, 237, 0.3));
+        border-radius: 5px;
+        border: 2px solid rgba(0, 0, 0, 0.2);
+      }
+
+      .card .body.scrollable::-webkit-scrollbar-thumb:hover {
+        background: linear-gradient(180deg, rgba(124, 58, 237, 0.7), rgba(124, 58, 237, 0.5));
+      }
+
+      /* Firefox scrollbar for card body */
+      .card .body.scrollable {
+        scrollbar-width: thin;
+        scrollbar-color: rgba(124, 58, 237, 0.5) rgba(0, 0, 0, 0.2);
+      }
+
+      .row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+
+      label {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        font-size: 12px;
+        color: rgba(255, 255, 255, 0.75);
+      }
+
+      input,
+      button,
+      select {
+        font: inherit;
+      }
+
+      input {
+        width: 100%;
+        padding: 10px 10px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: rgba(0, 0, 0, 0.26);
+        color: var(--text);
+        outline: none;
+      }
+
+      input:focus {
+        border-color: rgba(124, 58, 237, 0.6);
+        box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.18);
+      }
+
+      .actions {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        margin-top: 10px;
+        flex-wrap: wrap;
+      }
+
+      button {
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--text);
+        cursor: pointer;
+      }
+
+      button.primary {
+        background: linear-gradient(180deg, rgba(124, 58, 237, 0.9), rgba(124, 58, 237, 0.65));
+        border-color: rgba(124, 58, 237, 0.9);
+      }
+
+      button.success {
+        background: linear-gradient(180deg, rgba(34, 197, 94, 0.85), rgba(34, 197, 94, 0.55));
+        border-color: rgba(34, 197, 94, 0.8);
+      }
+
+      button.danger {
+        background: linear-gradient(180deg, rgba(239, 68, 68, 0.85), rgba(239, 68, 68, 0.55));
+        border-color: rgba(239, 68, 68, 0.75);
+      }
+
+      button:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+
+      .hint {
+        margin-top: 10px;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.45;
+      }
+
+      .checkbox {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        color: rgba(255, 255, 255, 0.78);
+        user-select: none;
+      }
+
+      .checkbox input {
+        width: 16px;
+        height: 16px;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+
+      tbody tr {
+        cursor: pointer;
+      }
+
+      tbody tr:hover {
+        background: rgba(255, 255, 255, 0.03);
+      }
+
+      tbody tr.active {
+        background: rgba(124, 58, 237, 0.14);
+      }
+
+      th,
+      td {
+        padding: 10px 10px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        text-align: left;
+        vertical-align: top;
+        font-size: 12px;
+        color: rgba(255, 255, 255, 0.86);
+      }
+
+      th {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.35px;
+        color: rgba(255, 255, 255, 0.65);
+        background: rgba(255, 255, 255, 0.03);
+      }
+
+      td .muted {
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .logs {
+        grid-column: 2;
+        grid-row: 1 / span 2;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        max-height: 100%;
+        overflow: hidden;
+      }
+
+      .logs.fullscreen {
+        position: fixed;
+        inset: 12px;
+        z-index: 9999;
+        max-height: none;
+      }
+
+      .logs .toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.04);
+      }
+
+      .logs .toolbar .left,
+      .logs .toolbar .right {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .logs .toolbar .title {
+        font-size: 12px;
+        color: rgba(255, 255, 255, 0.8);
+      }
+
+      .logs .output {
+        flex: 1;
+        padding: 0;
+        margin: 0;
+        background: rgba(0, 0, 0, 0.32);
+        border-top: 1px solid rgba(255, 255, 255, 0.06);
+        min-height: 0;
+        overflow: hidden;
+        position: relative;
+        display: grid;
+      }
+
+      /* Scroll indicator at top and bottom */
+      .logs .output::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 12px;
+        height: 12px;
+        background: linear-gradient(to bottom, rgba(0, 0, 0, 0.4), transparent);
+        pointer-events: none;
+        z-index: 2;
+        opacity: 0;
+        transition: opacity 0.3s ease;
+      }
+
+      .logs .output::after {
+        content: "";
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        right: 12px;
+        height: 12px;
+        background: linear-gradient(to top, rgba(0, 0, 0, 0.4), transparent);
+        pointer-events: none;
+        z-index: 2;
+        opacity: 0;
+        transition: opacity 0.3s ease;
+      }
+
+      .logs .output:hover::before,
+      .logs .output:hover::after {
+        opacity: 1;
+      }
+
+      .logs .output-scroll {
+        height: 100%;
+        overflow-y: scroll;
+        overflow-x: auto;
+        padding: 14px;
+        min-height: 0;
+        scroll-behavior: smooth;
+      }
+
+      /* Custom scrollbar styling */
+      .logs .output-scroll::-webkit-scrollbar {
+        width: 12px;
+        height: 12px;
+      }
+
+      .logs .output-scroll::-webkit-scrollbar-track {
+        background: rgba(0, 0, 0, 0.3);
+        border-radius: 6px;
+      }
+
+      .logs .output-scroll::-webkit-scrollbar-thumb {
+        background: linear-gradient(180deg, rgba(124, 58, 237, 0.6), rgba(124, 58, 237, 0.4));
+        border-radius: 6px;
+        border: 2px solid rgba(0, 0, 0, 0.3);
+      }
+
+      .logs .output-scroll::-webkit-scrollbar-thumb:hover {
+        background: linear-gradient(180deg, rgba(124, 58, 237, 0.8), rgba(124, 58, 237, 0.6));
+      }
+
+      .logs .output-scroll::-webkit-scrollbar-thumb:active {
+        background: linear-gradient(180deg, rgba(124, 58, 237, 0.9), rgba(124, 58, 237, 0.7));
+      }
+
+      .logs .output-scroll::-webkit-scrollbar-corner {
+        background: rgba(0, 0, 0, 0.3);
+      }
+
+      /* Firefox scrollbar */
+      .logs .output-scroll {
+        scrollbar-width: thin;
+        scrollbar-color: rgba(124, 58, 237, 0.6) rgba(0, 0, 0, 0.3);
+      }
+
+      pre {
+        margin: 0;
+        white-space: pre-wrap;
+        word-break: break-word;
+        font-family: var(--mono);
+        font-size: 12px;
+        line-height: 1.6;
+        color: rgba(255, 255, 255, 0.9);
+      }
+
+      mark {
+        background: rgba(250, 204, 21, 0.28);
+        color: rgba(255, 255, 255, 0.95);
+        padding: 0 2px;
+        border-radius: 3px;
+        font-weight: 500;
+      }
+
+      mark.active {
+        background: rgba(250, 204, 21, 0.45);
+        outline: 2px solid rgba(250, 204, 21, 0.3);
+        box-shadow: 0 0 8px rgba(250, 204, 21, 0.4);
+      }
+
+      .line {
+        display: inline;
+        font-family: var(--mono);
+        color: rgba(255, 255, 255, 0.9);
+      }
+
+      .line.error {
+        color: rgba(248, 113, 113, 0.95);
+        font-weight: 500;
+      }
+
+      .line.warn {
+        color: rgba(251, 191, 36, 0.95);
+        font-weight: 500;
+      }
+
+      .time-separator {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin: 24px 0 16px 0;
+        font-size: 11px;
+        color: rgba(255, 255, 255, 0.5);
+        font-weight: 600;
+        letter-spacing: 0.4px;
+        text-transform: uppercase;
+        animation: fadeIn 0.4s ease;
+      }
+
+      @keyframes fadeIn {
+        from {
+          opacity: 0;
+          transform: translateY(-8px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      .time-separator:first-child {
+        margin-top: 0;
+      }
+
+      .time-separator::before,
+      .time-separator::after {
+        content: "";
+        flex: 1;
+        height: 1px;
+        background: linear-gradient(
+          to right,
+          transparent,
+          rgba(124, 58, 237, 0.5) 20%,
+          rgba(124, 58, 237, 0.5) 80%,
+          transparent
+        );
+      }
+
+      .time-separator::before {
+        background: linear-gradient(
+          to left,
+          rgba(124, 58, 237, 0.5) 20%,
+          rgba(124, 58, 237, 0.5) 80%,
+          transparent
+        );
+      }
+
+      .time-separator .time-badge {
+        padding: 6px 14px;
+        background: linear-gradient(135deg, rgba(124, 58, 237, 0.2), rgba(124, 58, 237, 0.12));
+        border: 1px solid rgba(124, 58, 237, 0.4);
+        border-radius: 20px;
+        white-space: nowrap;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        box-shadow: 0 2px 8px rgba(124, 58, 237, 0.15);
+        transition: all 0.2s ease;
+      }
+
+      .time-separator .time-badge:hover {
+        background: linear-gradient(135deg, rgba(124, 58, 237, 0.28), rgba(124, 58, 237, 0.18));
+        box-shadow: 0 3px 12px rgba(124, 58, 237, 0.25);
+        transform: scale(1.05);
+      }
+
+      .time-separator .time-badge .icon {
+        font-size: 14px;
+        filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.3));
+      }
+
+      .log-entry {
+        display: flex;
+        gap: 10px;
+        padding: 5px 8px;
+        line-height: 1.7;
+        border-radius: 4px;
+        transition: all 0.15s ease;
+        cursor: pointer;
+        user-select: text;
+      }
+
+      .log-entry:hover {
+        background: rgba(255, 255, 255, 0.04);
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+      }
+
+      .log-entry.highlighted {
+        background: linear-gradient(135deg, rgba(34, 197, 94, 0.18), rgba(34, 197, 94, 0.12)) !important;
+        border-left: 3px solid rgba(34, 197, 94, 0.8);
+        padding-left: 5px;
+        box-shadow: 0 2px 8px rgba(34, 197, 94, 0.2);
+        animation: highlightPulse 0.3s ease;
+      }
+
+      @keyframes highlightPulse {
+        0% {
+          transform: scale(1);
+          box-shadow: 0 2px 8px rgba(34, 197, 94, 0.2);
+        }
+        50% {
+          transform: scale(1.01);
+          box-shadow: 0 4px 12px rgba(34, 197, 94, 0.35);
+        }
+        100% {
+          transform: scale(1);
+          box-shadow: 0 2px 8px rgba(34, 197, 94, 0.2);
+        }
+      }
+
+      .log-entry.highlighted .log-timestamp {
+        color: rgba(34, 197, 94, 0.9);
+        font-weight: 600;
+      }
+
+      .log-timestamp {
+        flex-shrink: 0;
+        color: rgba(124, 58, 237, 0.7);
+        font-size: 11px;
+        font-family: var(--mono);
+        font-weight: 500;
+        min-width: 90px;
+        user-select: none;
+        padding-top: 2px;
+        letter-spacing: 0.3px;
+      }
+
+      .log-content {
+        flex: 1;
+        word-break: break-word;
+        white-space: pre-wrap;
+        font-family: var(--mono);
+      }
+
+      .log-content.error {
+        color: rgba(248, 113, 113, 0.95);
+        font-weight: 500;
+      }
+
+      .log-content.warn {
+        color: rgba(251, 191, 36, 0.95);
+        font-weight: 500;
+      }
+
+      .footer {
+        padding: 10px 14px;
+        border-top: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.04);
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      @media (max-width: 980px) {
+        .grid {
+          grid-template-columns: 1fr;
+          grid-template-rows: auto auto auto;
+        }
+        .logs {
+          grid-column: 1;
+          grid-row: auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div class="brand">
+          <h1>Docker Log Viewer Tool</h1>
+          <small>Xem danh sách container và stream logs qua SSH</small>
+        </div>
+        <div class="status">
+          <span id="statusPill" class="pill bad">Chưa kết nối</span>
+          <span id="statusText" class="pill">Ready</span>
+        </div>
+      </header>
+
+      <div class="grid">
+        <section class="card">
+          <header><h2>Kết nối SSH</h2></header>
+          <div class="body">
+            <div class="row">
+              <label>
+                IP / Hostname
+                <input
+                  id="host"
+                  type="text"
+                  placeholder="192.168.10.7"
+                  value="{{ default_ssh_host }}"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+              </label>
+              <label>
+                SSH Port
+                <input id="port" type="number" min="1" max="65535" value="{{ default_ssh_port }}" />
+              </label>
+            </div>
+            <div class="row" style="margin-top: 10px">
+              <label>
+                Username
+                <input id="username" type="text" placeholder="root" value="{{ default_ssh_username }}" autocomplete="username" />
+              </label>
+              <label>
+                Password
+                <input id="password" type="password" placeholder="••••••••" autocomplete="current-password" />
+              </label>
+            </div>
+
+            <div class="actions">
+              <button id="btnConnect" class="primary" type="button">Connect</button>
+              <button id="btnDisconnect" class="danger" type="button" disabled>Disconnect</button>
+              <label class="checkbox" title="Dùng sudo -S cho docker commands (cần quyền sudo)">
+                <input id="useSudo" type="checkbox" />
+                Use sudo
+              </label>
+            </div>
+
+            <div class="hint">
+              Gợi ý: Nếu user đã nằm trong group <span style="font-family: var(--mono)">docker</span> hoặc login
+              bằng <span style="font-family: var(--mono)">root</span> thì có thể tắt <b>Use sudo</b>.
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <header>
+            <div style="display: flex; align-items: center; justify-content: space-between; width: 100%">
+              <h2>Containers</h2>
+              <div style="display: flex; gap: 10px">
+                <button id="btnRefresh" class="success" type="button" disabled>Refresh</button>
+              </div>
+            </div>
+          </header>
+          <div class="body scrollable" style="padding: 0">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width: 120px">ID</th>
+                  <th>Name</th>
+                  <th>Image</th>
+                  <th>Status</th>
+                  <th style="width: 95px"></th>
+                </tr>
+              </thead>
+              <tbody id="containersBody">
+                <tr>
+                  <td colspan="5" style="color: rgba(255, 255, 255, 0.65); padding: 14px">Chưa có dữ liệu.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card logs">
+          <div class="toolbar">
+            <div class="left">
+              <div class="title">
+                Logs:
+                <span id="selectedContainer" style="font-family: var(--mono); color: rgba(255, 255, 255, 0.92)"
+                  >-</span
+                >
+              </div>
+              <label style="display: flex; gap: 6px; align-items: center; flex-direction: row; color: var(--muted)">
+                Tail
+                <input
+                  id="tailLines"
+                  type="number"
+                  min="1"
+                  max="5000"
+                  value="{{ default_tail_lines }}"
+                  style="width: 96px"
+                />
+              </label>
+              <label class="checkbox" title="Bật/tắt stream real-time">
+                <input id="follow" type="checkbox" />
+                Follow (-f)
+              </label>
+              <label class="checkbox" title="Hiển thị timestamp và nhóm log theo thời gian">
+                <input id="showTimestamps" type="checkbox" checked />
+                ⏰ Timestamps
+              </label>
+            </div>
+            <div class="right">
+              <button id="btnLoadLogs" type="button" disabled>Load logs</button>
+              <button id="btnStop" type="button" disabled>Stop</button>
+              <button id="btnClear" type="button">Clear</button>
+              <input
+                id="search"
+                type="text"
+                placeholder="Search logs..."
+                style="width: 220px"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <label class="checkbox" title="Case sensitive">
+                <input id="caseSensitive" type="checkbox" />
+                Aa
+              </label>
+              <span id="matchCount" class="pill">0</span>
+              <button id="btnPrev" type="button" disabled>Prev</button>
+              <button id="btnNext" type="button" disabled>Next</button>
+              <button id="btnFullscreen" type="button">Fullscreen</button>
+            </div>
+          </div>
+          <div class="output">
+            <div id="outputScroll" class="output-scroll">
+              <pre id="logOutput">Chọn một container để xem logs.</pre>
+            </div>
+          </div>
+          <div class="footer">
+            Tip: Bật <b>⏰ Timestamps</b> để xem log được nhóm theo thời gian với visual separators. 
+            Nếu stream bị đứng, thử tắt <b>Follow</b> rồi bật lại, hoặc bấm <b>Load logs</b> để lấy log mới nhất.
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <script>
+      const DEFAULT_USE_SUDO = {{ "true" if default_use_sudo else "false" }};
+
+      const el = (id) => document.getElementById(id);
+      const statusPill = el("statusPill");
+      const statusText = el("statusText");
+      const containersBody = el("containersBody");
+      const logOutput = el("logOutput");
+      const outputScroll = el("outputScroll");
+
+      const btnConnect = el("btnConnect");
+      const btnDisconnect = el("btnDisconnect");
+      const btnRefresh = el("btnRefresh");
+      const btnLoadLogs = el("btnLoadLogs");
+      const btnStop = el("btnStop");
+      const btnClear = el("btnClear");
+      const btnFullscreen = el("btnFullscreen");
+      const searchInput = el("search");
+      const caseSensitiveInput = el("caseSensitive");
+      const matchCountPill = el("matchCount");
+      const btnPrev = el("btnPrev");
+      const btnNext = el("btnNext");
+
+      const hostInput = el("host");
+      const portInput = el("port");
+      const usernameInput = el("username");
+      const passwordInput = el("password");
+      const useSudoInput = el("useSudo");
+      const tailLinesInput = el("tailLines");
+      const followInput = el("follow");
+      const showTimestampsInput = el("showTimestamps");
+      const selectedContainer = el("selectedContainer");
+      const logsCard = document.querySelector(".card.logs");
+
+      let ws = null;
+      let activeContainerId = null;
+      let rawLogsText = "";
+      let activeMatchIndex = -1;
+      let renderTimer = null;
+      let pendingLineText = "";
+      let pendingLineEl = null;
+
+      const ERROR_RE = /\b(error|fatal|exception|traceback|panic)\b/i;
+      const WARN_RE = /\b(warn|warning|deprecated)\b/i;
+
+      function setStatus(message, ok = true) {
+        statusText.textContent = message;
+        statusPill.classList.toggle("ok", ok);
+        statusPill.classList.toggle("bad", !ok);
+      }
+
+      function setConnected(connected) {
+        btnConnect.disabled = connected;
+        btnDisconnect.disabled = !connected;
+        btnRefresh.disabled = !connected;
+        statusPill.textContent = connected ? "Đã kết nối" : "Chưa kết nối";
+        setStatus(connected ? "Connected" : "Ready", connected);
+        setContainerSelected(connected && !!activeContainerId);
+      }
+
+      function setContainerSelected(selected) {
+        const enabled = !!selected;
+        tailLinesInput.disabled = !enabled;
+        followInput.disabled = !enabled;
+        btnLoadLogs.disabled = !getSessionId() || !enabled;
+        if (!enabled) btnStop.disabled = true;
+      }
+
+      function getSessionId() {
+        return sessionStorage.getItem("sessionId");
+      }
+
+      function setSessionId(value) {
+        sessionStorage.setItem("sessionId", value);
+      }
+
+      function clearSessionId() {
+        sessionStorage.removeItem("sessionId");
+      }
+
+      function errorMessage(data, fallback) {
+        if (!data || typeof data !== "object") return fallback;
+        const detail = data.detail;
+        if (!detail) return fallback;
+        if (typeof detail === "string") return detail;
+        if (Array.isArray(detail) && detail.length) {
+          const first = detail[0];
+          if (first && typeof first === "object") {
+            const loc = Array.isArray(first.loc) ? first.loc.slice(1).join(".") : "";
+            const msg = first.msg || "Validation error";
+            return loc ? `${loc}: ${msg}` : msg;
+          }
+        }
+        try {
+          return JSON.stringify(detail);
+        } catch (e) {
+          return fallback;
+        }
+      }
+
+      async function readJsonOrText(res) {
+        const text = await res.text().catch(() => "");
+        if (!text) return { data: {}, text: "" };
+        try {
+          return { data: JSON.parse(text), text };
+        } catch (e) {
+          return { data: {}, text };
+        }
+      }
+
+      async function apiFetch(path, options = {}) {
+        const headers = new Headers(options.headers || {});
+        const sessionId = getSessionId();
+        if (sessionId) headers.set("X-Session-ID", sessionId);
+        return fetch(path, { ...options, headers });
+      }
+
+      function escapeHtml(text) {
+        const div = document.createElement("div");
+        div.textContent = text;
+        return div.innerHTML;
+      }
+
+      function normalizeNewlines(text) {
+        return (text || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+      }
+
+      function severityClassForLine(line) {
+        if (!line) return "";
+        if (ERROR_RE.test(line)) return "error";
+        if (WARN_RE.test(line)) return "warn";
+        return "";
+      }
+
+      function applySeverity(el, lineText) {
+        el.classList.remove("error", "warn");
+        const sev = severityClassForLine(lineText);
+        if (sev) el.classList.add(sev);
+      }
+
+      function createLineSpan(lineText) {
+        const span = document.createElement("span");
+        span.className = "line";
+        span.textContent = lineText;
+        applySeverity(span, lineText);
+        return span;
+      }
+
+      function clearLogs(message = "") {
+        rawLogsText = normalizeNewlines(message || "");
+        activeMatchIndex = -1;
+        renderLogs(false);
+      }
+
+      function setNoContainerMessage() {
+        clearLogs("Chưa chọn container. Chọn container ở bảng bên trái (bấm View hoặc click vào dòng) để xem logs.\n");
+      }
+
+      function appendLogs(text) {
+        const nearBottom = outputScroll.scrollTop + outputScroll.clientHeight >= outputScroll.scrollHeight - 120;
+        const keepAtBottom = followInput.checked || nearBottom;
+        const normalized = normalizeNewlines(text);
+        rawLogsText += normalized;
+        if (!currentQuery()) return appendPlainChunk(normalized, keepAtBottom);
+        scheduleRender(keepAtBottom);
+      }
+
+      function scheduleRender(keepAtBottom = false) {
+        if (renderTimer) return;
+        renderTimer = window.setTimeout(() => {
+          renderTimer = null;
+          renderLogs(keepAtBottom);
+        }, 80);
+      }
+
+      function currentQuery() {
+        return (searchInput.value || "").trim();
+      }
+
+      function renderLogs(forceBottom = false) {
+        const query = currentQuery();
+        const caseSensitive = !!caseSensitiveInput.checked;
+        const nearBottom =
+          forceBottom || outputScroll.scrollTop + outputScroll.clientHeight >= outputScroll.scrollHeight - 120;
+
+        if (!query) {
+          renderPlainLogs(nearBottom);
+          activeMatchIndex = -1;
+          setMatchCount(0, 0);
+          btnPrev.disabled = true;
+          btnNext.disabled = true;
+          return;
+        }
+
+        const { html, matches } = highlightHtml(rawLogsText, query, caseSensitive);
+        logOutput.innerHTML = html || "";
+        pendingLineText = "";
+        pendingLineEl = null;
+        const count = matches;
+        setMatchCount(count, count ? activeMatchIndex + 1 : 0);
+        btnPrev.disabled = count === 0;
+        btnNext.disabled = count === 0;
+
+        if (count > 0) {
+          if (activeMatchIndex < 0 || activeMatchIndex >= count) activeMatchIndex = 0;
+          focusMatch(activeMatchIndex, false);
+        } else {
+          activeMatchIndex = -1;
+        }
+
+        if (nearBottom) outputScroll.scrollTop = outputScroll.scrollHeight;
+      }
+
+      // Parse timestamp từ log line (Docker format: YYYY-MM-DDTHH:MM:SS.nnnnnnnnnZ hoặc YYYY-MM-DD HH:MM:SS)
+      function parseTimestamp(line) {
+        // Docker logs format: 2024-02-10T12:34:56.123456789Z message
+        const iso8601 = /^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)/;
+        const match = line.match(iso8601);
+        if (match) {
+          try {
+            const d = new Date(match[1]);
+            if (!isNaN(d.getTime())) {
+              return {
+                date: d,
+                timestamp: match[1],
+                content: line.slice(match[0].length).trim()
+              };
+            }
+          } catch (e) {}
+        }
+        return null;
+      }
+
+      // Format relative time (vd: "5 phút trước", "2 giờ trước")
+      function formatRelativeTime(date) {
+        const now = new Date();
+        const diffMs = now - date;
+        const diffSec = Math.floor(diffMs / 1000);
+        const diffMin = Math.floor(diffSec / 60);
+        const diffHour = Math.floor(diffMin / 60);
+        const diffDay = Math.floor(diffHour / 24);
+
+        if (diffSec < 60) return "Vừa xong";
+        if (diffMin < 60) return `${diffMin} phút trước`;
+        if (diffHour < 24) return `${diffHour} giờ trước`;
+        if (diffDay < 7) return `${diffDay} ngày trước`;
+        
+        // Format ngày tháng
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
+      }
+
+      // Format time cho display (HH:MM:SS)
+      function formatTime(date) {
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+      }
+
+      // Tạo time separator element
+      function createTimeSeparator(date, relativeTime) {
+        const div = document.createElement("div");
+        div.className = "time-separator";
+        div.innerHTML = `
+          <div class="time-badge">
+            <span class="icon">⏰</span>
+            <span>${relativeTime || formatRelativeTime(date)}</span>
+          </div>
+        `;
+        return div;
+      }
+
+      // Tạo log entry element với timestamp
+      function createLogEntry(timestamp, content, showTimestamp = true) {
+        const div = document.createElement("div");
+        div.className = "log-entry";
+        
+        const sev = severityClassForLine(content);
+        const sevClass = sev ? ` ${sev}` : "";
+        
+        if (showTimestamp && timestamp) {
+          const timeSpan = document.createElement("span");
+          timeSpan.className = "log-timestamp";
+          timeSpan.textContent = timestamp;
+          div.appendChild(timeSpan);
+        }
+        
+        const contentSpan = document.createElement("span");
+        contentSpan.className = `log-content${sevClass}`;
+        contentSpan.textContent = content;
+        div.appendChild(contentSpan);
+        
+        return div;
+      }
+
+      function renderPlainLogs(keepAtBottom = false) {
+        logOutput.textContent = "";
+        const lines = rawLogsText.split("\n");
+        const frag = document.createDocumentFragment();
+        
+        const enableTimestamps = showTimestampsInput.checked;
+        let lastDate = null;
+        const TIME_GAP_THRESHOLD = 5 * 60 * 1000; // 5 phút
+
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          if (!line.trim()) continue;
+
+          const parsed = enableTimestamps ? parseTimestamp(line) : null;
+          
+          if (parsed) {
+            // Có timestamp - kiểm tra xem cần thêm time separator không
+            if (lastDate) {
+              const timeDiff = parsed.date - lastDate;
+              if (timeDiff > TIME_GAP_THRESHOLD) {
+                frag.appendChild(createTimeSeparator(parsed.date));
+              }
+            } else {
+              // Dòng đầu tiên có timestamp
+              frag.appendChild(createTimeSeparator(parsed.date));
+            }
+            
+            lastDate = parsed.date;
+            const entry = createLogEntry(formatTime(parsed.date), parsed.content, true);
+            frag.appendChild(entry);
+            pendingLineEl = entry.querySelector('.log-content');
+          } else {
+            // Không có timestamp hoặc tắt chế độ timestamp - hiển thị như bình thường
+            if (enableTimestamps) {
+              const entry = createLogEntry(null, line, false);
+              frag.appendChild(entry);
+              pendingLineEl = entry.querySelector('.log-content') || entry;
+            } else {
+              // Fallback to old style
+              const span = createLineSpan(line);
+              frag.appendChild(span);
+              if (i < lines.length - 1) frag.appendChild(document.createTextNode("\n"));
+              pendingLineEl = span;
+            }
+          }
+        }
+        
+        logOutput.appendChild(frag);
+        pendingLineText = lines.length ? lines[lines.length - 1] : "";
+        if (keepAtBottom) outputScroll.scrollTop = outputScroll.scrollHeight;
+      }
+
+      function appendPlainChunk(chunk, keepAtBottom = false) {
+        if (!pendingLineEl) {
+          renderPlainLogs(keepAtBottom);
+          return;
+        }
+
+        const enableTimestamps = showTimestampsInput.checked;
+        pendingLineText += chunk;
+        const parts = pendingLineText.split("\n");
+        
+        if (parts.length === 1) {
+          // Cập nhật dòng hiện tại
+          pendingLineEl.textContent = pendingLineText;
+          applySeverity(pendingLineEl, pendingLineText);
+          if (keepAtBottom) outputScroll.scrollTop = outputScroll.scrollHeight;
+          return;
+        }
+
+        // Có nhiều dòng mới - cần parse và thêm vào
+        const frag = document.createDocumentFragment();
+        const TIME_GAP_THRESHOLD = 5 * 60 * 1000; // 5 phút
+        
+        // Lấy timestamp cuối cùng từ log hiện có
+        let lastDate = null;
+        if (enableTimestamps) {
+          const allEntries = logOutput.querySelectorAll('.log-entry');
+          if (allEntries.length > 0) {
+            const lastTimestamp = allEntries[allEntries.length - 1].querySelector('.log-timestamp');
+            if (lastTimestamp) {
+              try {
+                const timeStr = lastTimestamp.textContent;
+                const today = new Date();
+                const [h, m, s] = timeStr.split(':').map(Number);
+                lastDate = new Date(today.getFullYear(), today.getMonth(), today.getDate(), h, m, s);
+              } catch (e) {}
+            }
+          }
+        }
+
+        // Xử lý từng dòng mới
+        for (let i = 0; i < parts.length - 1; i++) {
+          const line = parts[i];
+          if (!line.trim()) {
+            if (!enableTimestamps) frag.appendChild(document.createTextNode("\n"));
+            continue;
+          }
+
+          const parsed = enableTimestamps ? parseTimestamp(line) : null;
+          
+          if (parsed) {
+            if (lastDate) {
+              const timeDiff = parsed.date - lastDate;
+              if (timeDiff > TIME_GAP_THRESHOLD) {
+                frag.appendChild(createTimeSeparator(parsed.date));
+              }
+            }
+            lastDate = parsed.date;
+            const entry = createLogEntry(formatTime(parsed.date), parsed.content, true);
+            frag.appendChild(entry);
+            pendingLineEl = entry.querySelector('.log-content');
+          } else {
+            if (enableTimestamps) {
+              const entry = createLogEntry(null, line, false);
+              frag.appendChild(entry);
+              pendingLineEl = entry.querySelector('.log-content') || entry;
+            } else {
+              // Fallback to old style
+              const span = createLineSpan(line);
+              frag.appendChild(span);
+              frag.appendChild(document.createTextNode("\n"));
+              pendingLineEl = span;
+            }
+          }
+        }
+
+        logOutput.appendChild(frag);
+        pendingLineText = parts[parts.length - 1];
+        
+        if (keepAtBottom) outputScroll.scrollTop = outputScroll.scrollHeight;
+      }
+
+      function setMatchCount(total, current) {
+        if (!total) {
+          matchCountPill.textContent = "0";
+          return;
+        }
+        matchCountPill.textContent = `${current}/${total}`;
+      }
+
+      function highlightHtml(text, query, caseSensitive) {
+        const limit = 5000;
+        if (!query) return { html: escapeHtml(text), matches: 0 };
+
+        const lines = text.split("\n");
+        const parts = [];
+        let totalMatches = 0;
+        const enableTimestamps = showTimestampsInput.checked;
+        let lastDate = null;
+        const TIME_GAP_THRESHOLD = 5 * 60 * 1000; // 5 phút
+
+        for (let i = 0; i < lines.length; i++) {
+          const remaining = limit - totalMatches;
+          const line = lines[i];
+          if (!line.trim()) continue;
+
+          const parsed = enableTimestamps ? parseTimestamp(line) : null;
+          
+          if (parsed) {
+            // Có timestamp - kiểm tra time separator
+            if (lastDate) {
+              const timeDiff = parsed.date - lastDate;
+              if (timeDiff > TIME_GAP_THRESHOLD) {
+                const relTime = formatRelativeTime(parsed.date);
+                parts.push(`<div class="time-separator"><div class="time-badge"><span class="icon">⏰</span><span>${escapeHtml(relTime)}</span></div></div>`);
+              }
+            } else {
+              const relTime = formatRelativeTime(parsed.date);
+              parts.push(`<div class="time-separator"><div class="time-badge"><span class="icon">⏰</span><span>${escapeHtml(relTime)}</span></div></div>`);
+            }
+            lastDate = parsed.date;
+
+            const { html: contentHtml, matches } = highlightLineHtml(parsed.content, query, caseSensitive, remaining);
+            totalMatches += matches;
+            
+            const sev = severityClassForLine(parsed.content);
+            const sevClass = sev ? ` ${sev}` : "";
+            const timeStr = formatTime(parsed.date);
+            
+            parts.push(`<div class="log-entry"><span class="log-timestamp">${escapeHtml(timeStr)}</span><span class="log-content${sevClass}">${contentHtml}</span></div>`);
+          } else {
+            // Không có timestamp hoặc tắt chế độ timestamp
+            const { html: lineHtml, matches } = highlightLineHtml(line, query, caseSensitive, remaining);
+            totalMatches += matches;
+            const sev = severityClassForLine(line);
+            const sevClass = sev ? ` ${sev}` : "";
+            
+            if (enableTimestamps) {
+              parts.push(`<div class="log-entry"><span class="log-content${sevClass}">${lineHtml}</span></div>`);
+            } else {
+              // Fallback to old style
+              parts.push(`<span class="line${sevClass}">${lineHtml}</span>`);
+              if (i < lines.length - 1) parts.push("\n");
+            }
+          }
+
+          if (totalMatches >= limit) {
+            for (let j = i + 1; j < lines.length; j++) {
+              const restLine = lines[j];
+              if (!restLine.trim() && !enableTimestamps) {
+                parts.push("\n");
+                continue;
+              }
+              if (!restLine.trim()) continue;
+              
+              const restParsed = enableTimestamps ? parseTimestamp(restLine) : null;
+              if (restParsed) {
+                const timeStr = formatTime(restParsed.date);
+                const restSev = severityClassForLine(restParsed.content);
+                const restSevClass = restSev ? ` ${restSev}` : "";
+                parts.push(`<div class="log-entry"><span class="log-timestamp">${escapeHtml(timeStr)}</span><span class="log-content${restSevClass}">${escapeHtml(restParsed.content)}</span></div>`);
+              } else {
+                const restSev = severityClassForLine(restLine);
+                const restSevClass = restSev ? ` ${restSev}` : "";
+                if (enableTimestamps) {
+                  parts.push(`<div class="log-entry"><span class="log-content${restSevClass}">${escapeHtml(restLine)}</span></div>`);
+                } else {
+                  parts.push(`<span class="line${restSevClass}">${escapeHtml(restLine)}</span>`);
+                  if (j < lines.length - 1) parts.push("\n");
+                }
+              }
+            }
+            break;
+          }
+        }
+
+        return { html: parts.join(""), matches: totalMatches };
+      }
+
+      function highlightLineHtml(line, query, caseSensitive, remaining) {
+        if (!query || remaining <= 0) return { html: escapeHtml(line), matches: 0 };
+
+        const needle = caseSensitive ? query : query.toLowerCase();
+        const hay = caseSensitive ? line : line.toLowerCase();
+        if (!needle) return { html: escapeHtml(line), matches: 0 };
+
+        let idx = 0;
+        let found = 0;
+        const parts = [];
+        while (found < remaining) {
+          const next = hay.indexOf(needle, idx);
+          if (next === -1) break;
+          parts.push(escapeHtml(line.slice(idx, next)));
+          parts.push(`<mark>${escapeHtml(line.slice(next, next + query.length))}</mark>`);
+          found += 1;
+          idx = next + needle.length;
+        }
+        parts.push(escapeHtml(line.slice(idx)));
+        return { html: parts.join(""), matches: found };
+      }
+
+      function focusMatch(index, scroll = true) {
+        const marks = logOutput.querySelectorAll("mark");
+        marks.forEach((m) => m.classList.remove("active"));
+        const active = marks[index];
+        if (!active) return;
+        active.classList.add("active");
+        setMatchCount(marks.length, index + 1);
+        if (scroll) active.scrollIntoView({ block: "center" });
+      }
+
+      function nextMatch(delta) {
+        const marks = logOutput.querySelectorAll("mark");
+        const total = marks.length;
+        if (!total) return;
+        activeMatchIndex = (activeMatchIndex + delta + total) % total;
+        focusMatch(activeMatchIndex, true);
+      }
+
+      function toggleFullscreen(forceState = null) {
+        const want = forceState === null ? !logsCard.classList.contains("fullscreen") : !!forceState;
+        logsCard.classList.toggle("fullscreen", want);
+        document.body.classList.toggle("fullscreen", want);
+        btnFullscreen.textContent = want ? "Exit Fullscreen" : "Fullscreen";
+      }
+
+      function stopStream() {
+        if (ws) {
+          try {
+            ws.close();
+          } catch (e) {}
+        }
+        ws = null;
+        btnStop.disabled = true;
+      }
+
+      async function connect() {
+        stopStream();
+        activeContainerId = null;
+        selectedContainer.textContent = "-";
+        setContainerSelected(false);
+        setNoContainerMessage();
+
+        const host = (hostInput.value || "").trim();
+        const port = parseInt(portInput.value || "22", 10);
+        const username = (usernameInput.value || "").trim();
+        const password = passwordInput.value;
+
+        if (!host) {
+          setStatus("Vui lòng nhập IP/Hostname.", false);
+          hostInput.focus();
+          return;
+        }
+        if (!username) {
+          setStatus("Vui lòng nhập Username.", false);
+          usernameInput.focus();
+          return;
+        }
+        if (!password) {
+          setStatus("Vui lòng nhập Password.", false);
+          passwordInput.focus();
+          return;
+        }
+
+        const payload = {
+          host,
+          port: Number.isFinite(port) ? port : 22,
+          username,
+          password,
+          use_sudo: !!useSudoInput.checked,
+        };
+
+        btnConnect.disabled = true;
+        setStatus(`Đang kết nối ${payload.host}:${payload.port}...`, true);
+        try {
+          const res = await fetch("/api/connect", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          const { data, text } = await readJsonOrText(res);
+          if (!res.ok) throw new Error(errorMessage(data, text || "Connect failed"));
+
+          setSessionId(data.session_id);
+          passwordInput.value = "";
+          setConnected(true);
+          await refreshContainers();
+        } catch (e) {
+          clearSessionId();
+          setConnected(false);
+          setStatus(`Lỗi: ${e.message || e}`, false);
+        } finally {
+          btnConnect.disabled = !!getSessionId();
+        }
+      }
+
+      async function disconnect() {
+        stopStream();
+        const sessionId = getSessionId();
+        if (!sessionId) return;
+
+        btnDisconnect.disabled = true;
+        try {
+          await apiFetch("/api/disconnect", { method: "POST" });
+        } catch (e) {}
+
+        clearSessionId();
+        containersBody.innerHTML =
+          '<tr><td colspan="5" style="color: rgba(255, 255, 255, 0.65); padding: 14px">Chưa có dữ liệu.</td></tr>';
+        clearLogs("Đã ngắt kết nối.");
+        activeContainerId = null;
+        selectedContainer.textContent = "-";
+        setConnected(false);
+      }
+
+      function renderContainers(containers) {
+        if (!containers.length) {
+          containersBody.innerHTML =
+            '<tr><td colspan="5" style="color: rgba(255, 255, 255, 0.65); padding: 14px">Không tìm thấy container.</td></tr>';
+          return;
+        }
+
+        containersBody.innerHTML = containers
+          .map((c) => {
+            const id = c.id || "";
+            const idShort = id.slice(0, 12);
+            const isActive = activeContainerId && id === activeContainerId;
+            return `
+              <tr data-container-row="${escapeHtml(id)}" class="${isActive ? "active" : ""}">
+                <td title="${escapeHtml(id)}" style="font-family: var(--mono)">${escapeHtml(idShort)}</td>
+                <td>${escapeHtml(c.name || "")}</td>
+                <td><div>${escapeHtml(c.image || "")}</div><div class="muted">${escapeHtml(c.ports || "")}</div></td>
+                <td>${escapeHtml(c.status || "")}</td>
+                <td>
+                  <button type="button" data-container="${escapeHtml(id)}">View</button>
+                </td>
+              </tr>
+            `;
+          })
+          .join("");
+
+        containersBody.querySelectorAll("tr[data-container-row]").forEach((row) => {
+          row.addEventListener("click", async (evt) => {
+            if (evt.target && evt.target.closest("button")) return;
+            const id = row.getAttribute("data-container-row");
+            await selectContainer(id);
+          });
+        });
+
+        containersBody.querySelectorAll("button[data-container]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const id = btn.getAttribute("data-container");
+            await selectContainer(id);
+          });
+        });
+      }
+
+      async function refreshContainers() {
+        stopStream();
+        const sessionId = getSessionId();
+        if (!sessionId) return;
+
+        setStatus("Đang tải containers...", true);
+        btnRefresh.disabled = true;
+        try {
+          const res = await apiFetch("/api/containers");
+          const { data, text } = await readJsonOrText(res);
+          if (res.status === 401) {
+            clearSessionId();
+            setConnected(false);
+            throw new Error(errorMessage(data, text || "Session hết hạn. Vui lòng Connect lại."));
+          }
+          if (!res.ok) throw new Error(errorMessage(data, text || "Failed to load containers"));
+          renderContainers(data.containers || []);
+          setStatus("OK", true);
+        } catch (e) {
+          setStatus(`Lỗi: ${e.message || e}`, false);
+        } finally {
+          btnRefresh.disabled = false;
+        }
+      }
+
+      async function selectContainer(containerId) {
+        stopStream();
+        activeContainerId = containerId;
+        selectedContainer.textContent = containerId ? containerId.slice(0, 12) : "-";
+        setContainerSelected(!!activeContainerId);
+
+        clearLogs("");
+        await loadLogs();
+        if (followInput.checked) startStream();
+      }
+
+      async function loadLogs() {
+        stopStream();
+        const sessionId = getSessionId();
+        if (!sessionId || !activeContainerId) return;
+        const tail = parseInt(tailLinesInput.value || "200", 10);
+
+        setStatus("Đang lấy logs...", true);
+        btnLoadLogs.disabled = true;
+        try {
+          const res = await apiFetch(`/api/logs/${encodeURIComponent(activeContainerId)}?tail=${encodeURIComponent(tail)}`);
+          const { data, text } = await readJsonOrText(res);
+          if (res.status === 401) {
+            clearSessionId();
+            setConnected(false);
+            throw new Error(errorMessage(data, text || "Session hết hạn. Vui lòng Connect lại."));
+          }
+          if (!res.ok) throw new Error(errorMessage(data, text || "Failed to load logs"));
+          clearLogs(data.logs || "");
+          outputScroll.scrollTop = outputScroll.scrollHeight;
+          setStatus("OK", true);
+        } catch (e) {
+          clearLogs(`[error] ${e.message || e}\n`);
+          setStatus(`Lỗi: ${e.message || e}`, false);
+        } finally {
+          btnLoadLogs.disabled = false;
+        }
+      }
+
+      function startStream() {
+        stopStream();
+        const sessionId = getSessionId();
+        if (!sessionId || !activeContainerId) return;
+        const tail = parseInt(tailLinesInput.value || "200", 10);
+
+        const proto = window.location.protocol === "https:" ? "wss" : "ws";
+        ws = new WebSocket(
+          `${proto}://${window.location.host}/ws/logs/${encodeURIComponent(activeContainerId)}?session_id=${encodeURIComponent(
+            sessionId
+          )}&tail=${encodeURIComponent(tail)}`
+        );
+
+        btnStop.disabled = false;
+        setStatus("Streaming...", true);
+
+        ws.onmessage = (evt) => appendLogs(evt.data || "");
+        ws.onclose = () => {
+          ws = null;
+          btnStop.disabled = true;
+          if (followInput.checked) setStatus("Stream stopped", false);
+        };
+        ws.onerror = () => setStatus("WebSocket error", false);
+      }
+
+      btnConnect.addEventListener("click", connect);
+      btnDisconnect.addEventListener("click", disconnect);
+      btnRefresh.addEventListener("click", refreshContainers);
+      btnLoadLogs.addEventListener("click", loadLogs);
+      btnStop.addEventListener("click", stopStream);
+      btnClear.addEventListener("click", () => clearLogs(""));
+      btnFullscreen.addEventListener("click", () => toggleFullscreen());
+      btnPrev.addEventListener("click", () => nextMatch(-1));
+      btnNext.addEventListener("click", () => nextMatch(1));
+
+      followInput.addEventListener("change", () => {
+        if (followInput.checked) {
+          outputScroll.scrollTop = outputScroll.scrollHeight;
+          startStream();
+        } else {
+          stopStream();
+        }
+      });
+
+      showTimestampsInput.addEventListener("change", () => {
+        activeMatchIndex = -1;
+        renderLogs(false);
+      });
+
+      searchInput.addEventListener("input", () => {
+        activeMatchIndex = -1;
+        renderLogs(false);
+      });
+
+      searchInput.addEventListener("keydown", (evt) => {
+        if (evt.key === "Enter") {
+          evt.preventDefault();
+          nextMatch(evt.shiftKey ? -1 : 1);
+        } else if (evt.key === "Escape") {
+          searchInput.value = "";
+          activeMatchIndex = -1;
+          renderLogs(false);
+        }
+      });
+
+      caseSensitiveInput.addEventListener("change", () => {
+        activeMatchIndex = -1;
+        renderLogs(false);
+      });
+
+      document.addEventListener("keydown", (evt) => {
+        if (evt.key === "Escape" && logsCard.classList.contains("fullscreen")) toggleFullscreen(false);
+        if ((evt.ctrlKey || evt.metaKey) && evt.key.toLowerCase() === "f") {
+          evt.preventDefault();
+          searchInput.focus();
+          searchInput.select();
+        }
+      });
+
+      // Click to highlight/unhighlight log entries
+      logOutput.addEventListener("click", (evt) => {
+        // Find the closest log-entry element
+        const logEntry = evt.target.closest(".log-entry");
+        if (!logEntry) return;
+        
+        // Toggle highlighted class
+        logEntry.classList.toggle("highlighted");
+      });
+
+      // Init defaults
+      useSudoInput.checked = DEFAULT_USE_SUDO;
+      setConnected(!!getSessionId());
+      setContainerSelected(false);
+      if (getSessionId()) refreshContainers();
+      setNoContainerMessage();
+    </script>
+  </body>
+</html>

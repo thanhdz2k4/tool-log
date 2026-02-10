@@ -1,0 +1,12 @@
+services:
+  log-tool:
+    build: .
+    ports:
+      - "${APP_PORT:-8501}:8501"
+    environment:
+      DEFAULT_TAIL_LINES: "${DEFAULT_TAIL_LINES:-200}"
+      DEFAULT_USE_SUDO: "${DEFAULT_USE_SUDO:-true}"
+      DEFAULT_SSH_HOST: "${DEFAULT_SSH_HOST:-}"
+      DEFAULT_SSH_PORT: "${DEFAULT_SSH_PORT:-22}"
+      DEFAULT_SSH_USERNAME: "${DEFAULT_SSH_USERNAME:-}"
+    restart: unless-stopped
